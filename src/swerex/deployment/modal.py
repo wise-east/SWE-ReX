@@ -251,11 +251,24 @@ class ModalDeployment(AbstractDeployment):
             await self._runtime.close()
             self._runtime = None
         if self._sandbox is not None:
-            exit_code = await self._sandbox.poll.aio()
-            if exit_code is not None:
-                await self._sandbox.terminate.aio()
+            try:
+                async with asyncio.timeout(10):
+                    exit_code = await self._sandbox.poll.aio()
+                    if exit_code is None:
+                        self.logger.info(f"Terminating sandbox {self._sandbox.object_id}...")
+                        await self._sandbox.terminate.aio()
+            except (TimeoutError, Exception):
+                self.logger.warning("Sandbox cleanup timed out or failed")
         self._sandbox = None
         self._app = None
+
+    def __del__(self):
+        if self._sandbox is not None:
+            try:
+                self._sandbox.terminate()
+            except Exception:
+                pass
+            self._sandbox = None
 
     @property
     def runtime(self) -> RemoteRuntime:
